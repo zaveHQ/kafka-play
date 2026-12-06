@@ -4,7 +4,7 @@ import java.util.List;
 import java.util.Map;
 
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -23,7 +23,7 @@ public class ConsumerController {
         this.kafkaConsumerService = kafkaConsumerService;
     }
 
-    @GetMapping("/consume/single")
+    @PostMapping("/consume/single")
     public ResponseEntity<Map<String, Object>> consumeSingle(@RequestBody ConsumeRequest request) {
 
         try {
@@ -40,7 +40,7 @@ public class ConsumerController {
         }
     }
 
-    @GetMapping("/consume/range")
+    @PostMapping("/consume/range")
     public ResponseEntity<Map<String, Object>> consumeRange(@RequestBody ConsumeRequest request) {
 
         try {
