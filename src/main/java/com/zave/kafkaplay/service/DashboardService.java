@@ -7,6 +7,9 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import java.util.stream.Collectors;
 
 import org.apache.kafka.clients.admin.ListOffsetsResult.ListOffsetsResultInfo;
@@ -21,6 +24,8 @@ import com.zave.kafkaplay.model.dashboard.OffsetRow;
 
 @Service
 public class DashboardService {
+
+    private static final Logger LOGGER = Logger.getLogger(DashboardService.class.getName());
 
     private final KafkaAdminService kafkaAdminService;
     private final KafkaConsumerService kafkaConsumerService;
@@ -73,6 +78,9 @@ public class DashboardService {
                 }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
+            } catch (ExecutionException e) {
+                // Topic no longer exists (e.g. UnknownTopicOrPartitionException) - skip it
+                LOGGER.log(Level.WARNING, "Skipping topic {0}: {1}", new Object[] { topic, e.getMessage() });
             }
         }
 
@@ -88,7 +96,12 @@ public class DashboardService {
                 topicPartitions.getOrDefault(topic, Set.of()).stream()
                     .sorted((a, b) -> Integer.compare(a.partition(), b.partition()))
                     .forEach(tp -> {
-                        long produced = logEnds.get(tp).offset();
+                        ListOffsetsResultInfo logEnd = logEnds.get(tp);
+                        if (logEnd == null) {
+                            // No log-end offset available for this partition (e.g. partial admin response) - skip it
+                            return;
+                        }
+                        long produced = logEnd.offset();
                         OffsetAndMetadata offset = committed.get(tp);
                         Long consumed = offset != null ? offset.offset() : null;
                         rows.add(new OffsetRow(group, topic, tp.partition(), produced, consumed,

@@ -34,8 +34,14 @@ public class DashboardController {
         return s == null || s.isBlank();
     }
 
+    // 400: the caller sent an invalid request
     private static ResponseEntity<Map<String, String>> error(String message) {
         return ResponseEntity.badRequest().body(Map.of("error", message));
+    }
+
+    // 500: the request was valid but the server/Kafka failed to fulfil it
+    private static ResponseEntity<Map<String, String>> serverError(String message) {
+        return ResponseEntity.internalServerError().body(Map.of("error", message));
     }
 
     @GetMapping("/groups")
@@ -43,7 +49,7 @@ public class DashboardController {
         try {
             return ResponseEntity.ok(dashboardService.listGroups());
         } catch (Exception e) {
-            return error("Failed to list consumer groups: " + e.getMessage());
+            return serverError("Failed to list consumer groups: " + e.getMessage());
         }
     }
 
@@ -65,7 +71,7 @@ public class DashboardController {
             dashboardService.mapGroupToTopic(request.groupId().trim(), request.topic().trim());
             return ResponseEntity.ok(Map.of("message", "Group mapped to topic"));
         } catch (Exception e) {
-            return error("Failed to map group to topic: " + e.getMessage());
+            return serverError("Failed to map group to topic: " + e.getMessage());
         }
     }
 
@@ -74,7 +80,7 @@ public class DashboardController {
         try {
             return ResponseEntity.ok(dashboardService.overview());
         } catch (Exception e) {
-            return error("Failed to build overview: " + e.getMessage());
+            return serverError("Failed to build overview: " + e.getMessage());
         }
     }
 
@@ -88,7 +94,7 @@ public class DashboardController {
             List<RecordInfo> records = kafkaConsumerService.consumeNext(request.groupId().trim(), request.topic().trim(), max);
             return ResponseEntity.ok(Map.of("records", records, "count", records.size()));
         } catch (Exception e) {
-            return error("Failed to consume messages: " + e.getMessage());
+            return serverError("Failed to consume messages: " + e.getMessage());
         }
     }
 }
