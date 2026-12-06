@@ -27,10 +27,11 @@ public class ProducerController {
     public ResponseEntity<?> produceSingle(@RequestBody RecordInfo recordInfo) {
 
         try {
-            kafkaProducerService.produce(Collections.singletonList(recordInfo));
+            List<RecordInfo> produced = kafkaProducerService.produce(Collections.singletonList(recordInfo));
 
             return ResponseEntity.ok(Map.of(
-                "message", "Record sent successfully"
+                "message", "Record sent successfully",
+                "records", produced
             ));
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of(
@@ -42,10 +43,11 @@ public class ProducerController {
     @PostMapping("/multiple")
     public ResponseEntity<?> produceMultiple(@RequestBody List<RecordInfo> recordInfos) {
         try {
-            kafkaProducerService.produce(recordInfos);
+            List<RecordInfo> produced = kafkaProducerService.produce(recordInfos);
 
-        return ResponseEntity.ok(Map.of(
-                "message", "Records sent successfully"
+            return ResponseEntity.ok(Map.of(
+                "message", "Records sent successfully",
+                "records", produced
             ));
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of(
