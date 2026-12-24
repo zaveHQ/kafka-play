@@ -20,7 +20,10 @@ public class KafkaProducerService {
         this.kafkaTemplate = kafkaTemplate;
     }
 
-    public void produce(List<RecordInfo> recordInfos) throws Exception{
+    /**
+     * Sends the records and returns them with the partition/offset assigned by the broker.
+     */
+    public List<RecordInfo> produce(List<RecordInfo> recordInfos) throws Exception{
 
         List<CompletableFuture<SendResult<String, String>>> futures = new ArrayList<>();
 
@@ -33,5 +36,16 @@ public class KafkaProducerService {
         kafkaTemplate.flush();
 
         CompletableFuture.allOf(futures.toArray(new CompletableFuture[0])).join();
+
+        return futures.stream()
+            .map(CompletableFuture::join)
+            .map(result -> new RecordInfo(
+                result.getRecordMetadata().topic(),
+                result.getRecordMetadata().partition(),
+                result.getRecordMetadata().offset(),
+                result.getRecordMetadata().timestamp(),
+                result.getProducerRecord().key(),
+                result.getProducerRecord().value()))
+            .toList();
     }
 }
