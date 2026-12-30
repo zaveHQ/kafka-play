@@ -1,0 +1,15 @@
+# Auto-loaded by `docker-compose up` alongside docker-compose.yml.
+# Overrides the frontend service for local development only:
+# runs the Next.js dev server with hot reload instead of the
+# production build. Not used when deploying docker-compose.yml alone
+# (e.g. `docker-compose -f docker-compose.yml up` in CI/prod).
+services:
+  frontend:
+    build:
+      dockerfile: Dockerfile.dev
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+      - /app/.next
+    environment:
+      WATCHPACK_POLLING: "true"

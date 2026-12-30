@@ -1,0 +1,13 @@
+# Dev-only image: runs the Next.js dev server with hot reload.
+# Used via docker-compose.override.yml, which bind-mounts the source
+# code; this image only provides the Node runtime and dependencies.
+FROM node:22-alpine
+WORKDIR /app
+
+COPY package.json package-lock.json ./
+RUN npm ci
+
+COPY . .
+
+EXPOSE 3000
+CMD ["npm", "run", "dev"]

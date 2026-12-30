@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kafka Play Dashboard</title>
+<style>
+  :root { --bg:#f4f6f8; --card:#fff; --accent:#2563eb; --border:#d9dee5; --ok:#15803d; --err:#b91c1c; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, sans-serif; background:var(--bg); color:#1f2937; }
+  header { background:#111827; color:#fff; padding:14px 24px; font-size:18px; font-weight:600; }
+  main { display:grid; grid-template-columns:repeat(auto-fit,minmax(340px,1fr)); gap:16px; padding:16px 24px; }
+  section { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:16px; }
+  section.wide { grid-column:1 / -1; }
+  h2 { margin:0 0 12px; font-size:15px; text-transform:uppercase; letter-spacing:.04em; color:#475569; }
+  label { display:block; font-size:12px; color:#64748b; margin:8px 0 2px; }
+  input, select, textarea { width:100%; padding:7px 8px; border:1px solid var(--border); border-radius:5px; font:inherit; }
+  .row { display:flex; gap:8px; } .row > * { flex:1; }
+  button { margin-top:10px; padding:7px 14px; background:var(--accent); color:#fff; border:0; border-radius:5px; cursor:pointer; font:inherit; }
+  button:hover { filter:brightness(.92); }
+  .msg { margin-top:8px; font-size:13px; min-height:18px; white-space:pre-wrap; }
+  .msg.ok { color:var(--ok); } .msg.err { color:var(--err); }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--border); }
+  th { background:#f1f5f9; }
+  td.num { font-variant-numeric:tabular-nums; }
+  .lag-high { color:var(--err); font-weight:600; }
+  .muted { color:#94a3b8; }
+</style>
+</head>
+<body>
+<header>Kafka Play Dashboard</header>
+<main>
+  <section>
+    <h2>1. Create topic</h2>
+    <label for="t-name">Topic name</label>
+    <input id="t-name" placeholder="orders">
+    <div class="row">
+      <div><label for="t-parts">Partitions</label><input id="t-parts" type="number" min="1" value="3"></div>
+      <div><label for="t-rf">Replication factor</label><input id="t-rf" type="number" min="1" value="1"></div>
+    </div>
+    <button id="t-create">Create topic</button>
+    <div class="msg" id="t-msg"></div>
+  </section>
+
+  <section>
+    <h2>2. Create consumer group</h2>
+    <label for="g-name">Group id</label>
+    <input id="g-name" placeholder="orders-service">
+    <button id="g-create">Create group</button>
+    <div class="msg" id="g-msg"></div>
+  </section>
+
+  <section>
+    <h2>3. Map group to topic</h2>
+    <label for="m-group">Consumer group</label>
+    <select id="m-group"></select>
+    <label for="m-topic">Topic</label>
+    <select id="m-topic"></select>
+    <button id="m-map">Map</button>
+    <div class="msg" id="m-msg"></div>
+  </section>
+
+  <section>
+    <h2>4. Produce</h2>
+    <label for="p-topic">Topic</label>
+    <select id="p-topic"></select>
+    <div class="row">
+      <div><label for="p-key">Key (optional)</label><input id="p-key"></div>
+      <div><label for="p-part">Partition (optional)</label><input id="p-part" type="number" min="0"></div>
+    </div>
+    <label for="p-value">Value</label>
+    <textarea id="p-value" rows="2">hello kafka</textarea>
+    <div class="row">
+      <div><label for="p-count">Number of messages</label><input id="p-count" type="number" min="1" max="100" value="1"></div>
+      <div></div>
+    </div>
+    <button id="p-send">Produce</button>
+    <div class="msg" id="p-msg"></div>
+  </section>
+
+  <section>
+    <h2>5. Consume</h2>
+    <label for="c-group">Consumer group</label>
+    <select id="c-group"></select>
+    <label for="c-topic">Topic</label>
+    <select id="c-topic"></select>
+    <label for="c-max">Max records</label>
+    <input id="c-max" type="number" min="1" max="1000" value="5">
+    <button id="c-go">Consume &amp; commit</button>
+    <div class="msg" id="c-msg"></div>
+  </section>
+
+  <section class="wide">
+    <h2>Offsets <span class="muted" id="refreshed"></span></h2>
+    <table>
+      <thead><tr><th>Group</th><th>Topic</th><th>Partition</th><th>Produced offset (log end)</th><th>Consumed offset (committed)</th><th>Lag</th></tr></thead>
+      <tbody id="offsets"><tr><td colspan="6" class="muted">Loading…</td></tr></tbody>
+    </table>
+  </section>
+
+  <section class="wide">
+    <h2>Last consumed records</h2>
+    <table>
+      <thead><tr><th>Topic</th><th>Partition</th><th>Offset</th><th>Key</th><th>Value</th></tr></thead>
+      <tbody id="records"><tr><td colspan="5" class="muted">Nothing consumed yet</td></tr></tbody>
+    </table>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+
+async function api(method, url, body) {
+  const res = await fetch(url, {
+    method,
+    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    body: body ? JSON.stringify(body) : undefined
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return data;
+}
+
+function show(id, text, ok = true) {
+  const el = $(id);
+  el.textContent = text;
+  el.className = 'msg ' + (ok ? 'ok' : 'err');
+}
+
+async function run(msgId, fn) {
+  try { show(msgId, await fn()); } catch (e) { show(msgId, e.message, false); }
+  await refreshLists();
+  await refreshOffsets();
+}
+
+function fillSelect(select, values) {
+  const current = select.value;
+  select.replaceChildren(...values.map(v => new Option(v, v)));
+  if (values.includes(current)) select.value = current;
+}
+
+async function refreshLists() {
+  try {
+    const [topics, groups] = await Promise.all([
+      api('GET', '/api/topic/list'),
+      api('GET', '/api/dashboard/groups')
+    ]);
+    const userTopics = topics.filter(t => !t.startsWith('__')).sort();
+    ['m-topic', 'p-topic', 'c-topic'].forEach(id => fillSelect($(id), userTopics));
+    ['m-group', 'c-group'].forEach(id => fillSelect($(id), groups));
+  } catch (e) { /* surfaced by the offsets table */ }
+}
+
+function cell(tr, text, cls) {
+  const td = tr.insertCell();
+  td.textContent = text;
+  if (cls) td.className = cls;
+}
+
+async function refreshOffsets() {
+  const body = $('offsets');
+  try {
+    const rows = await api('GET', '/api/dashboard/overview');
+    body.replaceChildren();
+    if (!rows.length) {
+      body.insertRow().insertCell().outerHTML = '<td colspan="6" class="muted">Map a group to a topic to see offsets</td>';
+    }
+    rows.forEach(r => {
+      const tr = body.insertRow();
+      cell(tr, r.groupId);
+      cell(tr, r.topic);
+      cell(tr, r.partition, 'num');
+      cell(tr, r.producedOffset, 'num');
+      cell(tr, r.consumedOffset ?? '—', 'num');
+      cell(tr, r.lag, 'num' + (r.lag > 0 ? ' lag-high' : ''));
+    });
+    $('refreshed').textContent = '(updated ' + new Date().toLocaleTimeString() + ')';
+  } catch (e) {
+    body.replaceChildren();
+    const td = body.insertRow().insertCell();
+    td.colSpan = 6; td.className = 'msg err'; td.textContent = e.message;
+  }
+}
+
+$('t-create').onclick = () => run('t-msg', async () => {
+  const name = $('t-name').value.trim();
+  if (!name) throw new Error('Topic name is required');
+  await api('POST', '/api/topic/create', {
+    topicName: name,
+    partitionCount: +$('t-parts').value,
+    replicationFactor: +$('t-rf').value
+  });
+  return `Topic "${name}" created`;
+});
+
+$('g-create').onclick = () => run('g-msg', async () => {
+  const name = $('g-name').value.trim();
+  if (!name) throw new Error('Group id is required');
+  await api('POST', '/api/dashboard/group', { groupId: name });
+  return `Group "${name}" created — map it to a topic to see offsets`;
+});
+
+$('m-map').onclick = () => run('m-msg', async () => {
+  const groupId = $('m-group').value, topic = $('m-topic').value;
+  if (!groupId || !topic) throw new Error('Select a group and a topic');
+  await api('POST', '/api/dashboard/map', { groupId, topic });
+  return `Group "${groupId}" mapped to topic "${topic}"`;
+});
+
+$('p-send').onclick = () => run('p-msg', async () => {
+  const topic = $('p-topic').value;
+  if (!topic) throw new Error('Select a topic');
+  const count = Math.max(1, +$('p-count').value || 1);
+  const part = $('p-part').value;
+  const records = Array.from({ length: count }, (_, i) => ({
+    topic,
+    key: $('p-key').value || null,
+    value: count > 1 ? `${$('p-value').value} #${i + 1}` : $('p-value').value,
+    ...(part !== '' ? { partition: +part } : {})
+  }));
+  const res = await api('POST', '/api/topic/produce/multiple', records);
+  return 'Produced:\n' + res.records.map(r => `partition ${r.partition}, offset ${r.offset}`).join('\n');
+});
+
+$('c-go').onclick = () => run('c-msg', async () => {
+  const groupId = $('c-group').value, topic = $('c-topic').value;
+  if (!groupId || !topic) throw new Error('Select a group and a topic');
+  const res = await api('POST', '/api/dashboard/consume', { groupId, topic, max: +$('c-max').value || 5 });
+  const body = $('records');
+  body.replaceChildren();
+  if (!res.records.length) body.insertRow().insertCell().outerHTML = '<td colspan="5" class="muted">No new records</td>';
+  res.records.forEach(r => {
+    const tr = body.insertRow();
+    cell(tr, r.topic); cell(tr, r.partition, 'num'); cell(tr, r.offset, 'num'); cell(tr, r.key ?? ''); cell(tr, r.value ?? '');
+  });
+  return `Consumed ${res.count} record(s) as group "${groupId}"`;
+});
+
+refreshLists();
+refreshOffsets();
+setInterval(refreshOffsets, 3000);
+</script>
+</body>
+</html>
